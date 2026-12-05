@@ -1,0 +1,64 @@
+{% extends "crm/base.html" %}{% load humanize %}
+{% block title %}Collecting{% endblock %}
+{% block heading %}Collecting{% endblock %}
+{% block subheading %}Sales waiting on payment. Mark each one collected when the money is in.{% endblock %}
+{% block actions %}
+  <div class="tabs">
+    <a href="?view=pending" class="{% if view == 'pending' %}active{% endif %}">To collect <span class="count">{{ pending_count }}</span></a>
+    <a href="?view=collected" class="{% if view == 'collected' %}active{% endif %}">Collected</a>
+  </div>
+{% endblock %}
+{% block content %}
+<div class="grid kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+  <div class="card kpi c-amber"><div class="label">Outstanding</div><div class="value">${{ pending_total|floatformat:2|intcomma }}</div><div class="sub">{{ pending_count }} open item{{ pending_count|pluralize }}</div></div>
+  <div class="card kpi c-green"><div class="label">Collected all time</div><div class="value">${{ collected_total|floatformat:2|intcomma }}</div></div>
+</div>
+<div class="card">
+  {% if items %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Client</th><th>Package</th><th class="right">Amount</th><th>Notes</th><th>{% if view == 'pending' %}Sold{% else %}Collected{% endif %}</th><th></th></tr></thead>
+      <tbody>
+      {% for c in items %}
+        <tr>
+          <td><a href="{{ c.client.get_absolute_url }}"><strong style="color:var(--text)">{{ c.client.full_name }}</strong></a><div class="small muted">{{ c.client.phone }}</div></td>
+          <td>{{ c.sale.package.name|default:"—" }}</td>
+          <td class="right money big {% if view == 'pending' %}amber-t{% else %}green-t{% endif %}" style="font-size:16px">${{ c.amount|floatformat:2|intcomma }}</td>
+          <td style="max-width:280px">{% if c.notes %}<span class="small">{{ c.notes|truncatechars:90 }}</span>{% else %}<span class="faint small">No notes</span>{% endif %}</td>
+          <td class="nowrap small muted">{% if view == 'pending' %}{{ c.created_at|date:"M j" }} · {{ c.sale.sold_by.display_name }}{% else %}{{ c.collected_at|date:"M j, Y" }} · {{ c.collected_by.display_name }}{% endif %}</td>
+          <td class="nowrap right">
+            <div class="btn-row" style="justify-content:flex-end">
+            <button class="btn sm" data-open="dlg-notes" data-action="{% url 'collection_update' c.pk %}" data-name="{{ c.client.full_name }}" data-notes="{{ c.notes }}">Notes</button>
+            {% if view == 'pending' %}
+              <button class="btn sm green" data-open="dlg-collect" data-action="{% url 'collection_update' c.pk %}" data-name="{{ c.client.full_name }}" data-amount="${{ c.amount|floatformat:2|intcomma }}" data-notes="{{ c.notes }}">{% include "crm/icon.html" with name="check" %} Mark collected</button>
+            {% else %}
+              <form method="post" action="{% url 'collection_update' c.pk %}">{% csrf_token %}<input type="hidden" name="action" value="undo"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn sm ghost">Undo</button></form>
+            {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty">{% include "crm/icon.html" with name="dollar" %}<div>{% if view == 'pending' %}Nothing to collect right now.{% else %}Nothing collected yet.{% endif %}</div></div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block dialogs %}
+<dialog id="dlg-notes">
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="notes"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div class="dlg-head"><div><h2>Collection notes</h2><p><b data-fill="name"></b></p></div><button type="button" class="x" data-close>&times;</button></div>
+    <div class="dlg-body"><textarea name="notes" data-set="notes" placeholder="Payment plan, promised date, card on file…"></textarea></div>
+    <div class="dlg-foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save notes</button></div>
+  </form>
+</dialog>
+<dialog id="dlg-collect">
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="collect"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div class="dlg-head"><div><h2>Mark <span data-fill="amount"></span> collected?</h2><p>From <b data-fill="name"></b>. This is saved to their client file.</p></div><button type="button" class="x" data-close>&times;</button></div>
+    <div class="dlg-body"><label>Notes (optional)</label><textarea name="notes" data-set="notes" placeholder="Paid by card, check #, etc."></textarea></div>
+    <div class="dlg-foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn green">{% include "crm/icon.html" with name="check" %} Mark collected</button></div>
+  </form>
+</dialog>
+{% endblock %}

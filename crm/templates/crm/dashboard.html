@@ -1,0 +1,50 @@
+{% extends "crm/base.html" %}{% load humanize %}
+{% block title %}Dashboard{% endblock %}
+{% block heading %}Welcome back, {{ user.first_name|default:user.username }}{% endblock %}
+{% block subheading %}Here's where the pipeline stands right now.{% endblock %}
+{% block content %}
+<div class="grid kpis">
+  <a class="card kpi" href="{% url 'leads' %}"><div class="label">New leads to call</div><div class="value">{{ kpi_new|intcomma }}</div><div class="sub">Waiting on follow-up</div></a>
+  <a class="card kpi c-cyan" href="{% url 'calendar' %}"><div class="label">Appointments today</div><div class="value">{{ kpi_appts_today }}</div><div class="sub">{{ kpi_appts_week }} in the next 7 days</div></a>
+  <a class="card kpi c-amber" href="{% url 'working' %}"><div class="label">Working</div><div class="value">{{ kpi_working }}</div><div class="sub">Prospects with consultants</div></a>
+  <a class="card kpi c-green" href="{% url 'collections' %}"><div class="label">Sales in {{ month_name }}</div><div class="value">${{ kpi_sales_t|floatformat:0|intcomma }}</div><div class="sub">{{ kpi_sales_n }} sale{{ kpi_sales_n|pluralize }} · ${{ kpi_outstanding|floatformat:0|intcomma }} to collect · ${{ kpi_collected_month|floatformat:0|intcomma }} collected</div></a>
+</div>
+<div class="grid two">
+  <div class="card">
+    <div class="card-head"><h2>Team activity</h2><span class="small faint">Latest first</span></div>
+    {% if activity %}
+    <div class="activity"><ul class="timeline">
+      {% for n in activity %}
+      <li><span class="dot {{ n.kind }}"></span>
+        <div class="tl-title">
+          {% if n.client %}<a href="{{ n.client.get_absolute_url }}">{{ n.client.full_name }}</a> · {% elif n.lead %}<a href="{{ n.lead.get_absolute_url }}">{{ n.lead.full_name }}</a> · {% endif %}{{ n.title }}
+        </div>
+        <div class="tl-meta">{{ n.author.display_name|default:"System" }} · {{ n.created_at|naturaltime }}</div>
+        {% if n.body %}<div class="tl-body">{{ n.body|truncatechars:220 }}</div>{% endif %}
+      </li>
+      {% endfor %}
+    </ul></div>
+    {% else %}<div class="empty">No activity yet. Upload a lead list to get started.</div>{% endif %}
+  </div>
+  <div>
+    <div class="card">
+      <div class="card-head"><h2>Upcoming appointments</h2><a class="small" href="{% url 'calendar' %}">Open calendar</a></div>
+      {% for a in upcoming %}
+        <a class="up-item" href="{{ a.get_absolute_url }}">
+          <div class="up-date"><div class="m">{{ a.starts_at|date:"M" }}</div><div class="d">{{ a.starts_at|date:"j" }}</div></div>
+          <div><div class="up-name"><strong>{{ a.lead.full_name }}</strong></div>
+          <div class="small muted">{{ a.starts_at|date:"D g:i A" }} · {{ a.consultant.display_name|default:"Unassigned" }}</div></div>
+        </a>
+      {% empty %}<div class="empty small">Nothing booked yet.</div>{% endfor %}
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Pipeline</h2><span class="small faint">All leads</span></div>
+      <div class="funnel">
+        {% for r in funnel %}
+        <div class="funnel-row"><span class="muted">{{ r.label }}</span><div class="bar {{ r.cls }}"><span style="width:{{ r.pct }}%"></span></div><span class="right mono">{{ r.n }}</span></div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

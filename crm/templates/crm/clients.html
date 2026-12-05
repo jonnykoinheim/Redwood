@@ -1,0 +1,32 @@
+{% extends "crm/base.html" %}{% load humanize %}
+{% block title %}Clients{% endblock %}
+{% block heading %}Clients{% endblock %}
+{% block subheading %}Everyone who has committed to a course or package.{% endblock %}
+{% block actions %}
+  <form method="get"><div class="search">{% include "crm/icon.html" with name="search" %}<input type="search" name="q" value="{{ q }}" placeholder="Search name, phone, email, company, package" autofocus></div></form>
+{% endblock %}
+{% block content %}
+<div class="card">
+  {% if clients %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Client</th><th>Phone</th><th>Consultant</th><th class="right">Total sold</th><th class="right">To collect</th><th>Since</th></tr></thead>
+      <tbody>
+      {% for c in clients %}
+        <tr onclick="location.href='{{ c.get_absolute_url }}'" style="cursor:pointer">
+          <td><div class="who"><span class="avatar sm">{{ c.first_name|slice:":1"|upper }}{{ c.last_name|slice:":1"|upper }}</span><div><strong><a href="{{ c.get_absolute_url }}" style="color:inherit">{{ c.full_name }}</a></strong><span class="small muted">{{ c.email|default:c.company }}</span></div></div></td>
+          <td class="nowrap">{{ c.phone }}</td>
+          <td>{{ c.consultant.display_name|default:"" }}</td>
+          <td class="right money green-t">${{ c.sold|default:0|floatformat:2|intcomma }}</td>
+          <td class="right money {% if c.outstanding %}amber-t{% else %}faint{% endif %}">${{ c.outstanding|floatformat:2|intcomma }}</td>
+          <td class="muted nowrap">{{ c.created_at|date:"M j, Y" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty">{% include "crm/icon.html" with name="users" %}<div>{% if q %}No clients match “{{ q }}”.{% else %}No clients yet. They appear here when a consultant marks a sale.{% endif %}</div></div>
+  {% endif %}
+</div>
+{% endblock %}

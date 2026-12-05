@@ -1,0 +1,34 @@
+{% extends "crm/base.html" %}{% load humanize %}
+{% block title %}Working{% endblock %}
+{% block heading %}Working{% endblock %}
+{% block subheading %}Prospects our AI consultants are walking through the courses and service packages.{% endblock %}
+{% block actions %}
+  <div class="tabs">
+    <a href="?" class="{% if not mine %}active{% endif %}">Everyone</a>
+    <a href="?mine=1" class="{% if mine %}active{% endif %}">Mine</a>
+  </div>
+{% endblock %}
+{% block content %}
+{% if leads %}
+<div class="board">
+  {% for lead in leads %}
+  <div class="card lead-card" style="margin:0">
+    <div class="card-head" style="margin:0">
+      <div class="who"><span class="avatar">{{ lead.first_name|slice:":1"|upper }}{{ lead.last_name|slice:":1"|upper }}</span>
+        <div><strong><a href="{{ lead.get_absolute_url }}" style="color:inherit">{{ lead.full_name }}</a></strong>
+          <span class="small muted">{% if lead.phone %}<a href="tel:{{ lead.phone }}">{{ lead.phone }}</a>{% endif %}{% if lead.company %} · {{ lead.company }}{% endif %}</span></div></div>
+    </div>
+    <div class="small muted">{{ lead.consultant.display_name|default:"Unassigned" }} · in Working {{ lead.stage_changed_at|naturaltime }}</div>
+    {% if lead.latest_note %}<div class="last"><span class="faint small">{{ lead.latest_note.created_at|naturaltime }}:</span> {{ lead.latest_note.body|default:lead.latest_note.title|truncatechars:160 }}</div>{% endif %}
+    <div class="btn-row" style="margin-top:auto">
+      <a class="btn sm" href="{{ lead.get_absolute_url }}">{% include "crm/icon.html" with name="note" %} Open file</a>
+      <button class="btn sm green" data-open="dlg-sale" data-action="{% url 'mark_sale' lead.pk %}" data-name="{{ lead.full_name }}">{% include "crm/icon.html" with name="dollar" %} Mark sale</button>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card"><div class="empty">{% include "crm/icon.html" with name="flame" %}<div>No one in Working{% if mine %} for you{% endif %} yet. Prospects land here once a consultant logs notes on their appointment.</div></div></div>
+{% endif %}
+{% endblock %}
+{% block dialogs %}{% include "crm/_sale_dialog.html" %}{% endblock %}

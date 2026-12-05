@@ -1,0 +1,19 @@
+{% extends "crm/base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block body %}
+<div class="login-wrap">
+  <div class="login">
+    <div class="brand"><span class="brand-mark">{% include "crm/icon.html" with name="tree" %}</span> Redwood Funding Network</div>
+    <p class="muted" style="text-align:center;margin:0 0 20px">Sign in with the username your admin gave you.</p>
+    <div class="card">
+      <form method="post">{% csrf_token %}
+        {% if form.errors %}<ul class="errorlist"><li>That username and password didn't match. Try again.</li></ul>{% endif %}
+        <div class="field"><label for="id_username">Username</label><input type="text" name="username" id="id_username" autofocus autocomplete="username" required></div>
+        <div class="field"><label for="id_password">Password</label><input type="password" name="password" id="id_password" autocomplete="current-password" required></div>
+        <input type="hidden" name="next" value="{{ next }}">
+        <button class="btn primary" style="width:100%;height:42px">Sign in</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends "crm/base.html" %}
+{% block title %}Appointment · {{ lead.full_name }}{% endblock %}
+{% block heading %}{{ lead.full_name }}{% endblock %}
+{% block subheading %}{{ local|date:"l, F j · g:i A" }} · {{ appt.duration_minutes }} min · {{ appt.consultant.display_name|default:"Unassigned" }}{% endblock %}
+{% block actions %}
+  <span class="chip {{ appt.status }}">{{ appt.get_status_display }}</span>
+  <span class="chip {{ lead.stage }}">{{ lead.get_stage_display }}</span>
+  <button class="btn sm" data-open="dlg-move">Reschedule</button>
+  {% if appt.status != "canceled" %}<button class="btn sm red" data-open="dlg-cancel">Cancel</button>{% endif %}
+  {% if can_consult or lead.stage == "new" %}<a class="btn sm" href="{{ lead.get_absolute_url }}">Open prospect file</a>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="grid split">
+  <div>
+    {% if can_consult %}
+    <div class="card">
+      <div class="card-head"><h2>{% include "crm/icon.html" with name="note" %} Call notes</h2>
+        {% if lead.stage == "appointment" %}<span class="small muted">Saving notes moves this prospect to Working.</span>{% endif %}</div>
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="note">
+        <div class="field"><textarea name="body" required placeholder="How did the call go? What did they say about the courses and packages? Next steps…" style="min-height:140px"></textarea></div>
+        <div class="actions" style="justify-content:flex-end"><button class="btn primary">{% include "crm/icon.html" with name="check" %} Save notes</button></div>
+      </form>
+    </div>
+    {% endif %}
+    <div class="card">
+      <div class="card-head"><h2>History</h2></div>
+      {% include "crm/_timeline.html" with items=notes %}
+    </div>
+  </div>
+  <div>
+    <div class="card">
+      <div class="card-head"><h2>Prospect</h2></div>
+      {% include "crm/_contact.html" with p=lead %}
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Notes from follow-up</h2></div>
+      {% if appt.followup_notes %}<div class="tl-body" style="margin:0">{{ appt.followup_notes }}</div>{% else %}<p class="muted small" style="margin:0">None left.</p>{% endif %}
+      <p class="small faint" style="margin:10px 0 0">Booked by {{ appt.set_by.display_name|default:"someone" }} on {{ appt.created_at|date:"M j, g:i A" }}</p>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block dialogs %}
+<dialog id="dlg-move">
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="reschedule">
+    <div class="dlg-head"><div><h2>Reschedule</h2><p>Change the time or who's taking the call.</p></div><button type="button" class="x" data-close>&times;</button></div>
+    <div class="dlg-body">
+      <div class="row">
+        <div class="field"><label>Date</label><input type="date" name="date" value="{{ local|date:'Y-m-d' }}" required></div>
+        <div class="field"><label>Time</label><input type="time" name="time" value="{{ local|date:'H:i' }}" step="300" required></div>
+      </div>
+      <div class="field" style="margin:0"><label>AI consultant</label>
+        <select name="consultant"><option value="">Unassigned</option>{% for c in consultants %}<option value="{{ c.pk }}" {% if c.pk == appt.consultant_id %}selected{% endif %}>{{ c.display_name }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="dlg-foot"><button type="button" class="btn ghost" data-close>Close</button><button class="btn primary">Save</button></div>
+  </form>
+</dialog>
+<dialog id="dlg-cancel">
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="cancel">
+    <div class="dlg-head"><div><h2>Cancel appointment?</h2><p>It comes off the calendar. The history stays on the prospect's file.</p></div><button type="button" class="x" data-close>&times;</button></div>
+    <div class="dlg-body"><div class="field" style="margin:0"><label>Reason (optional)</label><input type="text" name="reason"></div></div>
+    <div class="dlg-foot"><button type="button" class="btn ghost" data-close>Keep it</button><button class="btn red">Cancel appointment</button></div>
+  </form>
+</dialog>
+{% endblock %}

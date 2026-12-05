@@ -1,0 +1,11 @@
+{% load humanize %}{% if items %}
+<ul class="timeline">
+  {% for n in items %}
+  <li><span class="dot {{ n.kind }}"></span>
+    <div class="tl-title">{{ n.title|default:n.get_kind_display }}</div>
+    <div class="tl-meta">{{ n.author.display_name|default:"System" }} · {{ n.created_at|date:"M j, Y g:i A" }} ({{ n.created_at|naturaltime }})</div>
+    {% if n.body %}<div class="tl-body">{{ n.body }}</div>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}<div class="empty small">No history yet.</div>{% endif %}

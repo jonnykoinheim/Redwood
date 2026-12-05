@@ -1,0 +1,83 @@
+{% extends "crm/base.html" %}{% load humanize %}
+{% block title %}{{ client.full_name }}{% endblock %}
+{% block heading %}{{ client.full_name }}{% endblock %}
+{% block subheading %}Client since {{ client.created_at|date:"M j, Y" }}{% if client.consultant %} · {{ client.consultant.display_name }}{% endif %}{% endblock %}
+{% block actions %}
+  <button class="btn sm" data-open="dlg-edit">Edit details</button>
+  {% if can_consult %}<button class="btn sm green" data-open="dlg-sale">{% include "crm/icon.html" with name="dollar" %} Add another sale</button>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="grid kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+  <div class="card kpi c-green"><div class="label">Total sold</div><div class="value">${{ client.total_sold|floatformat:2|intcomma }}</div></div>
+  <div class="card kpi c-cyan"><div class="label">Collected</div><div class="value">${{ client.total_collected|floatformat:2|intcomma }}</div></div>
+  <div class="card kpi c-amber"><div class="label">Still to collect</div><div class="value">${{ client.total_outstanding|floatformat:2|intcomma }}</div></div>
+</div>
+<div class="grid split">
+  <div>
+    <div class="card">
+      <div class="card-head"><h2>Sales &amp; payments</h2></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>Package</th><th class="right">Amount</th><th>Payment</th><th>Sold by</th></tr></thead>
+          <tbody>
+          {% for s in sales %}
+            <tr>
+              <td class="nowrap">{{ s.sold_at|date:"M j, Y" }}</td>
+              <td>{{ s.package.name|default:"—" }}{% if s.notes %}<div class="small muted">{{ s.notes|truncatechars:80 }}</div>{% endif %}</td>
+              <td class="right money">${{ s.amount|floatformat:2|intcomma }}</td>
+              <td><span class="chip {{ s.collection.status }}">{{ s.collection.get_status_display }}</span>{% if s.collection.collected_at %}<div class="small faint">{{ s.collection.collected_at|date:"M j" }}</div>{% endif %}</td>
+              <td>{{ s.sold_by.display_name }}</td>
+            </tr>
+          {% empty %}<tr><td colspan="5" class="empty">No sales.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Add a note to the file</h2></div>
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="note">
+        <div class="field"><textarea name="body" required placeholder="Onboarding, course progress, payment updates…"></textarea></div>
+        <div class="actions" style="justify-content:flex-end"><button class="btn primary">Save note</button></div>
+      </form>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Full history</h2><span class="small faint">From first call to today</span></div>
+      {% include "crm/_timeline.html" with items=timeline %}
+    </div>
+  </div>
+  <div>
+    <div class="card"><div class="card-head"><h2>Contact</h2></div>{% include "crm/_contact.html" with p=client %}
+      {% if client.lead %}<p class="small" style="margin:12px 0 0"><a href="{{ client.lead.get_absolute_url }}">Original prospect file</a>{% if client.lead.lead_list %} · from {{ client.lead.lead_list.name }}{% endif %}</p>{% endif %}
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Appointments</h2></div>
+      {% for a in appointments %}
+        <a class="up-item" href="{{ a.get_absolute_url }}">
+          <div class="up-date"><div class="m">{{ a.starts_at|date:"M" }}</div><div class="d">{{ a.starts_at|date:"j" }}</div></div>
+          <div><strong>{{ a.starts_at|date:"D g:i A" }}</strong><div class="small muted">{{ a.consultant.display_name|default:"Unassigned" }}</div></div>
+        </a>
+      {% empty %}<p class="muted small" style="margin:0">None.</p>{% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block dialogs %}
+{% include "crm/_sale_dialog.html" with sale_name=client.full_name %}
+<dialog id="dlg-edit">
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="edit">
+    <div class="dlg-head"><div><h2>Edit client details</h2></div><button type="button" class="x" data-close>&times;</button></div>
+    <div class="dlg-body">
+      <div class="row">
+        <div class="field"><label>First name</label><input type="text" name="first_name" value="{{ client.first_name }}"></div>
+        <div class="field"><label>Last name</label><input type="text" name="last_name" value="{{ client.last_name }}"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label>Phone</label><input type="text" name="phone" value="{{ client.phone }}"></div>
+        <div class="field"><label>Email</label><input type="email" name="email" value="{{ client.email }}"></div>
+      </div>
+      <div class="field" style="margin:0"><label>Company</label><input type="text" name="company" value="{{ client.company }}"></div>
+    </div>
+    <div class="dlg-foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div>
+  </form>
+</dialog>
+{% endblock %}

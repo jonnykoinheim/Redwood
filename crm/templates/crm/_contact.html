@@ -1,0 +1,7 @@
+<dl class="kv">
+  <dt>Phone</dt><dd>{% if p.phone %}<a href="tel:{{ p.phone }}">{{ p.phone }}</a>{% else %}<span class="faint">None</span>{% endif %}</dd>
+  <dt>Email</dt><dd>{% if p.email %}<a href="mailto:{{ p.email }}">{{ p.email }}</a>{% else %}<span class="faint">None</span>{% endif %}</dd>
+  {% if p.company %}<dt>Company</dt><dd>{{ p.company }}</dd>{% endif %}
+  {% for k, v in p.extra.items %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}
+  {% if p.lead_list %}<dt>From list</dt><dd>{{ p.lead_list.name }}</dd>{% endif %}
+</dl>

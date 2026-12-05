@@ -1,0 +1,80 @@
+{% extends "crm/base.html" %}{% load static %}
+{% block title %}{% if convo.is_channel %}#{{ convo.name }}{% else %}{{ other.display_name|default:"Chat" }}{% endif %} · Team Chat{% endblock %}
+{% block body_attrs %} data-page="chat"{% endblock %}
+{% block heading %}Team Chat{% endblock %}
+{% block subheading %}Message the whole team in a channel, or one teammate directly.{% endblock %}
+{% block actions %}
+  {% if can_add_channel %}<button class="btn sm" data-open="dlg-channel">{% include "crm/icon.html" with name="plus" %} New channel</button>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="chat">
+  <aside class="card chat-list">
+    <div class="chat-section">Channels</div>
+    {% for row in channels %}
+      <a href="{{ row.c.get_absolute_url }}" class="chat-item{% if row.active %} active{% endif %}" data-convo="{{ row.c.id }}">
+        <span class="chat-ico">{% include "crm/icon.html" with name="hash" %}</span><span class="chat-name">{{ row.c.name }}</span>
+        <span class="badge"{% if not row.unread %} hidden{% endif %}>{{ row.unread }}</span>
+      </a>
+    {% endfor %}
+    <div class="chat-section">Direct messages</div>
+    {% for row in directs %}
+      <a href="{{ row.c.get_absolute_url }}" class="chat-item{% if row.active %} active{% endif %}" data-convo="{{ row.c.id }}">
+        <span class="avatar sm">{{ row.other.initials }}</span><span class="chat-name">{{ row.other.display_name }}</span>
+        <span class="badge"{% if not row.unread %} hidden{% endif %}>{{ row.unread }}</span>
+      </a>
+    {% empty %}
+      <div class="faint small chat-hint">No conversations yet. Pick a teammate below.</div>
+    {% endfor %}
+    {% if teammates %}
+      <div class="chat-section">Start a chat</div>
+      {% for u in teammates %}
+        <a href="{% url 'chat_dm' u.pk %}" class="chat-item dim">
+          <span class="avatar sm">{{ u.initials }}</span><span class="chat-name">{{ u.display_name }}</span>
+          <span class="faint small">{{ u.get_role_display }}</span>
+        </a>
+      {% endfor %}
+    {% endif %}
+  </aside>
+
+  <section class="card chat-pane">
+    <header class="chat-head">
+      {% if convo.is_channel %}
+        <span class="chat-ico big">{% include "crm/icon.html" with name="hash" %}</span>
+        <div><h2>{{ convo.name }}</h2><div class="small muted">{{ convo.description|default:"Everyone on the team can read and post here." }}</div></div>
+      {% else %}
+        <span class="avatar">{{ other.initials }}</span>
+        <div><h2>{{ other.display_name }}</h2><div class="small muted">{{ other.get_role_display }} · only the two of you can see this</div></div>
+      {% endif %}
+    </header>
+    <div class="chat-log" id="chat-log" aria-live="polite">
+      <div class="empty chat-empty"{% if chat_messages %} hidden{% endif %}>{% include "crm/icon.html" with name="message" %}<div>No messages yet. Say hello!</div></div>
+    </div>
+    <form class="chat-form" method="post" action="{% url 'chat_send' convo.pk %}" id="chat-form">
+      {% csrf_token %}
+      <textarea name="body" rows="1" maxlength="4000" placeholder="Message {% if convo.is_channel %}#{{ convo.name }}{% else %}{{ other.display_name }}{% endif %}" required autofocus></textarea>
+      <button class="btn primary" type="submit" data-keep="1" title="Send (Enter)">{% include "crm/icon.html" with name="send" %} Send</button>
+    </form>
+    <div class="faint small chat-tip">Enter sends · Shift+Enter for a new line</div>
+  </section>
+</div>
+{{ chat_messages|json_script:"chat-data" }}
+{% endblock %}
+{% block dialogs %}
+{% if can_add_channel %}
+<dialog id="dlg-channel">
+  <form method="post" action="{% url 'chat_channel_new' %}">
+    {% csrf_token %}
+    <div class="dlg-head"><div><h2>New channel</h2><p>Channels are open to everyone on the team.</p></div><button class="x" data-close>&times;</button></div>
+    <div class="dlg-body">
+      <div class="field"><label for="ch-name">Name</label><input type="text" id="ch-name" name="name" placeholder="e.g. funding-team" required maxlength="80"></div>
+      <div class="field"><label for="ch-desc">What it's for (optional)</label><input type="text" id="ch-desc" name="description" maxlength="200"></div>
+    </div>
+    <div class="dlg-foot"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" type="submit">Create channel</button></div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>window.CHAT = { pollUrl: "{% url 'chat_poll' convo.pk %}", convo: {{ convo.pk }}, lastId: {{ last_id }} };</script>
+<script src="{% static 'crm/chat.js' %}"></script>
+{% endblock %}

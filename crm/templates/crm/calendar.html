@@ -1,0 +1,44 @@
+{% extends "crm/base.html" %}
+{% block title %}Company Calendar{% endblock %}
+{% block heading %}Company Calendar{% endblock %}
+{% block subheading %}Every appointment the team has booked. Click one to open it and log call notes.{% endblock %}
+{% block actions %}
+  <div class="tabs">
+    <a href="?y={{ month.year }}&m={{ month.month }}" class="{% if not mine %}active{% endif %}">Everyone</a>
+    <a href="?y={{ month.year }}&m={{ month.month }}&mine=1" class="{% if mine %}active{% endif %}">Mine</a>
+  </div>
+  <a class="btn sm" href="?y={{ prev.year }}&m={{ prev.month }}{% if mine %}&mine=1{% endif %}">{% include "crm/icon.html" with name="chev-l" %}</a>
+  <a class="btn sm" href="?{% if mine %}mine=1{% endif %}">Today</a>
+  <a class="btn sm" href="?y={{ next.year }}&m={{ next.month }}{% if mine %}&mine=1{% endif %}">{% include "crm/icon.html" with name="chev-r" %}</a>
+{% endblock %}
+{% block content %}
+<div class="grid split">
+  <div>
+    <h2 style="margin-bottom:12px">{{ month|date:"F Y" }}</h2>
+    <div class="cal">
+      {% for w in weekdays %}<div class="cal-h">{{ w }}</div>{% endfor %}
+      {% for week in grid %}{% for day in week %}
+        <div class="cal-d{% if not day.in_month %} out{% endif %}{% if day.is_today %} today{% endif %}">
+          <span class="num">{{ day.date.day }}</span>
+          {% for a in day.appts %}
+            <a class="ev {{ a.status }}" href="{{ a.get_absolute_url }}" title="{{ a.lead.full_name }} · {{ a.consultant.display_name|default:'Unassigned' }}"><b>{{ a.starts_at|date:"g:iA"|lower }}</b>{{ a.lead.full_name }}</a>
+          {% endfor %}
+        </div>
+      {% endfor %}{% endfor %}
+    </div>
+    <p class="small faint" style="margin-top:10px"><span class="chip appointment">Scheduled</span> &nbsp; <span class="chip held">Consultant notes logged</span></p>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>Coming up</h2></div>
+    {% for a in upcoming %}
+      <a class="up-item" href="{{ a.get_absolute_url }}">
+        <div class="up-date"><div class="m">{{ a.starts_at|date:"M" }}</div><div class="d">{{ a.starts_at|date:"j" }}</div></div>
+        <div><div class="up-name"><strong>{{ a.lead.full_name }}</strong></div>
+          <div class="small muted">{{ a.starts_at|date:"D g:i A" }} · {{ a.consultant.display_name|default:"Unassigned" }}</div>
+          {% if a.followup_notes %}<div class="small faint">{{ a.followup_notes|truncatechars:70 }}</div>{% endif %}
+        </div>
+      </a>
+    {% empty %}<div class="empty small">No upcoming appointments.</div>{% endfor %}
+  </div>
+</div>
+{% endblock %}

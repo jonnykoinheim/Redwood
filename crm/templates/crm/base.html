@@ -1,0 +1,57 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Redwood Funding Network{% endblock %} · Redwood Funding Network</title>
+  <link rel="stylesheet" href="{% static 'crm/app.css' %}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%237c5cff'/><path d='M16 4 9 14h4l-5 7h6v7h4v-7h6l-5-7h4z' fill='white'/></svg>">
+</head>
+<body{% block body_attrs %}{% endblock %}>
+{% block body %}
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">{% include "crm/icon.html" with name="tree" %}</span> Redwood Funding Network</div>
+    <nav class="nav">
+      {% for key, label, url_name, icon, count in nav_tabs %}
+        <a href="{% url url_name %}" data-tab="{{ key }}" class="{% if nav_active == url_name %}active{% endif %}">
+          {% include "crm/icon.html" with name=icon %} {{ label }}{% if count %} <span class="badge">{{ count }}</span>{% endif %}
+        </a>
+      {% endfor %}
+    </nav>
+    <div class="sidebar-foot">
+      <div class="me">
+        <span class="avatar">{{ user.initials }}</span>
+        <div><div class="me-name">{{ user.display_name }}</div><div class="me-role">{{ user.get_role_display }}{% if user.is_superuser and user.role != "admin" %} · Admin{% endif %}</div></div>
+      </div>
+      <div class="foot-links">
+        {% if user.is_staff %}<a href="{% url 'admin:index' %}">Team &amp; packages</a>{% endif %}
+        <a href="{% url 'password_change' %}">Password</a>
+        <form method="post" action="{% url 'logout' %}" style="display:inline">{% csrf_token %}<button type="submit">Sign out</button></form>
+      </div>
+    </div>
+  </aside>
+  <main class="main">
+    <div class="page-head">
+      <div>
+        <h1>{% block heading %}{% endblock %}</h1>
+        <p>{% block subheading %}{% endblock %}</p>
+      </div>
+      <div class="actions">
+        {% block actions %}{% endblock %}
+        <span class="live" title="Changes from your team appear automatically"><i></i> Live</span>
+      </div>
+    </div>
+    <div id="live">{% block content %}{% endblock %}</div>
+  </main>
+</div>
+{% block dialogs %}{% endblock %}
+<div class="toasts">
+  {% for m in messages %}<div class="toast {{ m.tags }}" data-auto>{{ m }}</div>{% endfor %}
+</div>
+<script>window.PULSE_URL = "{% url 'pulse' %}";</script>
+{% block scripts %}{% endblock %}
+<script src="{% static 'crm/app.js' %}"></script>
+{% endblock %}
+</body>
+</html>

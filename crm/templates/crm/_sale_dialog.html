@@ -1,0 +1,18 @@
+<dialog id="dlg-sale">
+  <form method="post" action="{{ sale_action|default:'' }}">{% csrf_token %}
+    <input type="hidden" name="action" value="sale">
+    <div class="dlg-head"><div><h2>Mark as sale</h2><p>Verbal commitment from <b data-fill="name">{{ sale_name }}</b>. They'll be added to Clients and to Collecting.</p></div><button type="button" class="x" data-close>&times;</button></div>
+    <div class="dlg-body">
+      <div class="field"><label>Course / package</label>
+        <select name="package" data-price-target="input[name=amount]">
+          <option value="">Choose a package…</option>
+          {% for p in packages %}<option value="{{ p.pk }}" data-price="{% if p.price %}{{ p.price|floatformat:2 }}{% endif %}">{{ p.name }}{% if p.price %} · ${{ p.price|floatformat:2 }}{% endif %}</option>{% endfor %}
+        </select>
+        {% if not packages %}<p class="small faint" style="margin:6px 0 0">No packages yet. An admin can add them under Team &amp; packages.</p>{% endif %}
+      </div>
+      <div class="field"><label>Sale amount ($)</label><input type="text" name="amount" inputmode="decimal" placeholder="0.00" required></div>
+      <div class="field" style="margin:0"><label>Notes (payment plan, start date, anything to collect on)</label><textarea name="notes"></textarea></div>
+    </div>
+    <div class="dlg-foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">{% include "crm/icon.html" with name="dollar" %} Log sale</button></div>
+  </form>
+</dialog>
