@@ -1,0 +1,29 @@
+# Setup on Render: New > Blueprint, then pick the GitHub repo that holds these files.
+# render.yaml, manage.py and requirements.txt must sit at the TOP level of the repo.
+services:
+  - type: web
+    name: redwood-funding-network
+    runtime: python
+    plan: starter
+    buildCommand: >-
+      pip install --upgrade pip &&
+      pip install -r requirements.txt &&
+      python manage.py collectstatic --no-input &&
+      python manage.py migrate --no-input
+    startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 60
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DEBUG
+        value: "false"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: TIME_ZONE
+        value: America/Phoenix
+      - key: DATABASE_URL
+        fromDatabase:
+          name: redwood-funding-network-db
+          property: connectionString
+databases:
+  - name: redwood-funding-network-db
+    plan: basic-256mb
