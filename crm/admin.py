@@ -42,10 +42,97 @@ class LeadAdmin(admin.ModelAdmin):
     search_fields = ("first_name", "last_name", "phone", "email", "company")
 
 
+class AppointmentAdminForm(forms.ModelForm):
+    """Appointment form: pick a lead list (or Existing clients), then search for the person."""
+
+    lead_list = forms.ChoiceField(
+        required=False,
+        label="Find in",
+        help_text="Pick a lead list, or Existing clients, then search below.",
+    )
+    client = forms.ModelChoiceField(
+        queryset=Client.objects.all(),
+        required=False,
+        label="Client",
+        help_text="Book with an existing client.",
+    )
+
+    class Meta:
+        model = Appointment
+        fields = ["lead_list", "lead", "client", "starts_at", "duration_minutes", "consultant", "set_by",
+                  "followup_notes", "status"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["lead_list"].choices = (
+            [("", "All leads"), ("clients", "Existing clients")]
+            + [(str(l.pk), l.name) for l in LeadList.objects.all()]
+        )
+        if "lead" in self.fields:
+            self.fields["lead"].required = False
+            self.fields["lead"].queryset = Lead.objects.select_related("lead_list").order_by("last_name", "first_name")
+        if "set_by" in self.fields:
+            self.fields["set_by"].required = False
+            self.fields["set_by"].help_text = "Left blank, it will be you."
+
+    def clean(self):
+        data = super().clean()
+        if not data.get("lead") and not data.get("client"):
+            raise forms.ValidationError("Pick a lead or an existing client for this appointment.")
+        return data
+
+
 @admin.register(Appointment)
 class AppointmentAdmin(admin.ModelAdmin):
+    form = AppointmentAdminForm
     list_display = ("lead", "starts_at", "consultant", "status", "set_by")
     list_filter = ("status", "consultant")
+
+    class Media:
+        js = ("crm/appointment_admin.js",)
+
+    def get_urls(self):
+        extra = [
+            path("people/", self.admin_site.admin_view(self.people_view), name="crm_appointment_people"),
+        ]
+        return extra + super().get_urls()
+
+    def people_view(self, request):
+        """JSON for the person picker: leads (optionally one list) or existing clients."""
+        if not self.has_add_permission(request) and not self.has_change_permission(request):
+            return JsonResponse({"error": "forbidden"}, status=403)
+        which = request.GET.get("list", "")
+        if which == "clients":
+            people = [
+                {"id": c.pk, "label": str(c), "detail": " · ".join(x for x in [c.company, c.phone] if x)}
+                for c in Client.objects.order_by("last_name", "first_name")
+            ]
+            return JsonResponse({"kind": "client", "people": people})
+        qs = Lead.objects.order_by("last_name", "first_name")
+        if which.isdigit():
+            qs = qs.filter(lead_list_id=int(which))
+        people = [
+            {"id": l.pk, "label": str(l), "detail": " · ".join(x for x in [l.company, l.phone, l.email] if x)}
+            for l in qs.only("id", "first_name", "last_name", "phone", "email", "company")
+        ]
+        return JsonResponse({"kind": "lead", "people": people})
+
+    def save_model(self, request, obj, form, change):
+        client = form.cleaned_data.get("client")
+        if client and not obj.lead_id:
+            lead = client.lead
+            if lead is None:
+                lead = Lead.objects.create(
+                    first_name=client.first_name, last_name=client.last_name, phone=client.phone,
+                    email=client.email, company=client.company, consultant=client.consultant,
+                    stage=Lead.STAGE_SOLD,
+                )
+                client.lead = lead
+                client.save(update_fields=["lead"])
+            obj.lead = lead
+        if not obj.set_by_id:
+            obj.set_by = request.user
+        super().save_model(request, obj, form, change)
 
 
 class ClientAdminForm(forms.ModelForm):

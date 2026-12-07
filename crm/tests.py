@@ -274,3 +274,51 @@ class CommandCenterFeedTests(TestCase):
         self.assertEqual(d["kpis"]["appointments_week"], 1)
         self.assertEqual(d["upcoming"][0]["name"], "Pat Lee")
         self.assertEqual(d["lists"][0], {"name": "ITX", "total": 2, "new": 2})
+
+
+class AppointmentAdminPickerTests(TestCase):
+    def setUp(self):
+        from .models import LeadList
+        self.admin = User.objects.create_superuser("boss2", "b2@example.com", "pw-12345")
+        self.client.force_login(self.admin)
+        self.lst = LeadList.objects.create(name="List A")
+        self.ann = Lead.objects.create(first_name="Ann", last_name="Able", phone="555-0101", lead_list=self.lst)
+        self.solo = Client.objects.create(first_name="Sol", last_name="Owner", phone="555-0909", company="Solo LLC")
+
+    def test_people_lists_and_clients(self):
+        r = self.client.get("/admin/crm/appointment/people/", {"list": self.lst.pk}).json()
+        self.assertEqual(r["kind"], "lead")
+        self.assertEqual([p["id"] for p in r["people"]], [self.ann.pk])
+        r = self.client.get("/admin/crm/appointment/people/", {"list": "clients"}).json()
+        self.assertEqual(r["kind"], "client")
+        self.assertIn("Solo LLC", r["people"][0]["detail"])
+
+    def test_add_page(self):
+        r = self.client.get("/admin/crm/appointment/add/")
+        self.assertContains(r, 'name="lead_list"')
+        self.assertContains(r, "appointment_admin.js")
+
+    def _post(self, **extra):
+        data = {"lead_list": "", "starts_at_0": "2030-01-02", "starts_at_1": "09:00:00",
+                "duration_minutes": "30", "consultant": "", "set_by": "", "followup_notes": "", "status": "scheduled"}
+        data.update(extra)
+        return self.client.post("/admin/crm/appointment/add/", data)
+
+    def test_book_with_lead(self):
+        r = self._post(lead=self.ann.pk)
+        self.assertEqual(r.status_code, 302)
+        appt = Appointment.objects.get(lead=self.ann)
+        self.assertEqual(appt.set_by, self.admin)
+
+    def test_book_with_client_without_lead(self):
+        r = self._post(lead_list="clients", client=self.solo.pk)
+        self.assertEqual(r.status_code, 302)
+        self.solo.refresh_from_db()
+        self.assertIsNotNone(self.solo.lead)
+        self.assertEqual(self.solo.lead.phone, "555-0909")
+        self.assertTrue(Appointment.objects.filter(lead=self.solo.lead).exists())
+
+    def test_needs_someone(self):
+        r = self._post()
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Pick a lead or an existing client")
