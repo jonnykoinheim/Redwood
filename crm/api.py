@@ -12,7 +12,8 @@ from datetime import timedelta
 from django.db.models import Count, Q, Sum
 from django.http import JsonResponse
 from django.utils import timezone
-from django.views.decorators.http import require_GET
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_POST
 
 from .models import Appointment, Client, Collection, Lead, LeadList, Note, Sale
 
@@ -105,3 +106,129 @@ def summary(request):
         "activity": activity,
         "lists": lists,
     })
+
+
+# ---------------------------------------------------------------- Audrey: busy times and booking
+
+def _audrey_user():
+    """The CRM user Audrey's bookings are 'set by'. She can't sign in."""
+    from .models import User
+
+    user, created = User.objects.get_or_create(
+        username="audrey", defaults={"first_name": "Audrey", "role": User.ROLE_FOLLOWUP, "is_active": False})
+    if created:
+        user.set_unusable_password()
+        user.save()
+    return user
+
+
+def _find_lead(phone, email):
+    from .importer import normalize_phone
+
+    digits = normalize_phone(phone)
+    if len(digits) >= 7:
+        for lead in Lead.objects.filter(phone__endswith=digits[-4:]):
+            if normalize_phone(lead.phone) == digits:
+                return lead
+        for c in Client.objects.filter(phone__endswith=digits[-4:]).select_related("lead"):
+            if normalize_phone(c.phone) == digits:
+                return c.lead or _lead_for_client(c)
+    if email:
+        lead = Lead.objects.filter(email__iexact=email).first()
+        if lead:
+            return lead
+        c = Client.objects.filter(email__iexact=email).select_related("lead").first()
+        if c:
+            return c.lead or _lead_for_client(c)
+    return None
+
+
+def _lead_for_client(c):
+    lead = Lead.objects.create(first_name=c.first_name, last_name=c.last_name, phone=c.phone, email=c.email,
+                               company=c.company, consultant=c.consultant, stage=Lead.STAGE_SOLD)
+    c.lead = lead
+    c.save(update_fields=["lead"])
+    return lead
+
+
+@require_GET
+def busy(request):
+    """Scheduled appointments in the next `days` days, so Audrey doesn't double-book."""
+    if not _key_ok(request):
+        return JsonResponse({"error": "Wrong or missing key."}, status=401)
+    from .models import User
+
+    days = min(int(request.GET.get("days") or 14), 60)
+    now = timezone.now()
+    slots = [
+        {"start": timezone.localtime(a.starts_at).isoformat(),
+         "end": timezone.localtime(a.starts_at + timedelta(minutes=a.duration_minutes)).isoformat(),
+         "consultant": _name(a.consultant)}
+        for a in Appointment.objects.filter(status=Appointment.STATUS_SCHEDULED, starts_at__gte=now,
+                                            starts_at__lt=now + timedelta(days=days)).select_related("consultant")
+    ]
+    consultants = [u.display_name for u in User.objects.filter(is_active=True, role=User.ROLE_CONSULTANT)]
+    return JsonResponse({"time_zone": str(timezone.get_current_timezone()), "busy": slots, "consultants": consultants})
+
+
+@csrf_exempt
+@require_POST
+def book(request):
+    """Book an appointment for a person, adding them as a lead if they're new. Set by Audrey."""
+    if not _key_ok(request):
+        return JsonResponse({"error": "Wrong or missing key."}, status=401)
+    import json
+
+    from django.db import transaction
+    from django.utils.dateparse import parse_datetime
+
+    from .importer import format_phone
+    from .models import User
+    from .timezones import in_zone
+
+    try:
+        data = json.loads(request.body or b"{}")
+    except ValueError:
+        return JsonResponse({"error": "Bad JSON."}, status=400)
+    when = parse_datetime(str(data.get("when") or ""))
+    if when is None:
+        return JsonResponse({"error": "Give 'when' as YYYY-MM-DDTHH:MM."}, status=400)
+    if timezone.is_naive(when):
+        when = in_zone(when, data.get("tz"))
+    if when < timezone.now() - timedelta(minutes=5):
+        return JsonResponse({"error": "That time is in the past."}, status=400)
+    duration = int(data.get("minutes") or 30)
+    clash = Appointment.objects.filter(status=Appointment.STATUS_SCHEDULED, starts_at__lt=when + timedelta(minutes=duration),
+                                       starts_at__gt=when - timedelta(minutes=120))
+    clash = [a for a in clash if a.starts_at + timedelta(minutes=a.duration_minutes) > when]
+    consultant = None
+    if data.get("consultant"):
+        name = str(data["consultant"]).strip().lower()
+        consultant = next((u for u in User.objects.filter(is_active=True, role=User.ROLE_CONSULTANT)
+                           if name in (u.display_name.lower(), u.username.lower(), u.first_name.lower())), None)
+    if clash and (consultant is None or any(a.consultant_id in (None, consultant.pk) for a in clash)):
+        return JsonResponse({"error": "That time is already booked.", "clash": True}, status=409)
+
+    audrey = _audrey_user()
+    name = str(data.get("name") or "").strip()
+    first, _, last = name.partition(" ")
+    with transaction.atomic():
+        lead = _find_lead(data.get("phone"), data.get("email"))
+        created = lead is None
+        if created:
+            lst, _ = LeadList.objects.get_or_create(name="Booked by Audrey")
+            lead = Lead.objects.create(first_name=first[:100], last_name=last[:100], phone=format_phone(data.get("phone") or ""),
+                                       email=str(data.get("email") or "")[:254], lead_list=lst)
+        appt = Appointment.objects.create(lead=lead, starts_at=when, duration_minutes=duration, set_by=audrey,
+                                          consultant=consultant, followup_notes=str(data.get("notes") or "")[:4000])
+        if lead.stage in (Lead.STAGE_NEW, *Lead.CLOSED_OUT_STAGES):
+            lead.set_stage(Lead.STAGE_APPOINTMENT)
+        if consultant:
+            lead.consultant = consultant
+        lead.save()
+        Note.objects.create(lead=lead, appointment=appt, author=audrey, kind=Note.KIND_APPOINTMENT,
+                            title=f"Audrey booked {timezone.localtime(when):%a %b %d, %I:%M %p}"
+                            + (f" with {consultant.display_name}" if consultant else "") + " (by text)",
+                            body=str(data.get("notes") or ""))
+    return JsonResponse({"ok": True, "appointment": appt.pk, "lead": lead.pk, "new_lead": created,
+                         "when": timezone.localtime(when).isoformat(), "path": appt.get_absolute_url()})

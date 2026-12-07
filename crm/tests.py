@@ -358,3 +358,50 @@ class TimeZoneBookingTests(TestCase):
     def test_forms_show_dropdown(self):
         self.assertContains(self.client.get(reverse("leads")), 'name="tz"')
         self.assertContains(self.client.get("/admin/crm/appointment/add/"), 'name="timezone"')
+
+
+class AudreyBookingTests(TestCase):
+    KEY = "test-key-0123456789abcdefghij"
+
+    def setUp(self):
+        from unittest import mock
+        self.env = mock.patch.dict("os.environ", {"COMMAND_CENTER_KEY": self.KEY})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def post(self, data):
+        import json
+        return self.client.post("/api/book/", json.dumps(data), content_type="application/json", HTTP_X_COMMAND_KEY=self.KEY)
+
+    def test_key(self):
+        self.assertEqual(self.client.post("/api/book/", "{}", content_type="application/json").status_code, 401)
+        self.assertEqual(self.client.get("/api/busy/").status_code, 401)
+
+    def test_books_existing_lead_by_phone(self):
+        lead = Lead.objects.create(first_name="Nat", last_name="Lee", phone="(602) 555-0101")
+        r = self.post({"name": "Natalie Lee", "phone": "+16025550101", "when": "2030-12-10T10:00", "tz": "America/Phoenix"})
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertFalse(r.json()["new_lead"])
+        appt = Appointment.objects.get(lead=lead)
+        self.assertEqual(appt.set_by.username, "audrey")
+        lead.refresh_from_db()
+        self.assertEqual(lead.stage, Lead.STAGE_APPOINTMENT)
+        self.assertTrue(Note.objects.filter(appointment=appt, title__startswith="Audrey booked").exists())
+
+    def test_new_person_becomes_lead_and_clash_refused(self):
+        r = self.post({"name": "Sam New", "phone": "4805550199", "when": "2030-12-10T13:00", "tz": "America/New_York"})
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["new_lead"])
+        self.assertEqual(Lead.objects.get(pk=r.json()["lead"]).lead_list.name, "Booked by Audrey")
+        self.assertIn("T11:00", r.json()["when"])  # 1 PM Eastern = 11 AM Arizona
+        r2 = self.post({"name": "Other", "phone": "4805550100", "when": "2030-12-10T11:15", "tz": "America/Phoenix"})
+        self.assertEqual(r2.status_code, 409)
+        busy = self.client.get("/api/busy/?days=60", HTTP_X_COMMAND_KEY=self.KEY).json()
+        self.assertEqual(busy["busy"], [])  # 2030 is beyond 60 days
+
+    def test_existing_client_without_lead(self):
+        c = Client.objects.create(first_name="Sol", last_name="Owner", phone="602-555-0909")
+        r = self.post({"name": "Sol", "phone": "6025550909", "when": "2030-12-11T09:00"})
+        self.assertEqual(r.status_code, 200)
+        c.refresh_from_db()
+        self.assertEqual(c.lead_id, r.json()["lead"])
