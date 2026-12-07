@@ -5,6 +5,7 @@ from django.urls import path
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
+from .timezones import TZ_CHOICES, default_tz, reinterpret
 from .models import Appointment, ChatMessage, Conversation, Client, Collection, Lead, LeadList, Note, Package, Sale, User
 
 
@@ -57,13 +58,21 @@ class AppointmentAdminForm(forms.ModelForm):
         help_text="Book with an existing client.",
     )
 
+    timezone = forms.ChoiceField(
+        choices=TZ_CHOICES,
+        required=False,
+        label="Time zone",
+        help_text="The time above is in this zone. The calendar shows it in Arizona time.",
+    )
+
     class Meta:
         model = Appointment
-        fields = ["lead_list", "lead", "client", "starts_at", "duration_minutes", "consultant", "set_by",
+        fields = ["lead_list", "lead", "client", "starts_at", "timezone", "duration_minutes", "consultant", "set_by",
                   "followup_notes", "status"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["timezone"].initial = default_tz()
         self.fields["lead_list"].choices = (
             [("", "All leads"), ("clients", "Existing clients")]
             + [(str(l.pk), l.name) for l in LeadList.objects.all()]
@@ -77,6 +86,9 @@ class AppointmentAdminForm(forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        if data.get("starts_at"):
+            data["starts_at"] = reinterpret(data["starts_at"], data.get("timezone"))
+            self.instance.starts_at = data["starts_at"]
         if not data.get("lead") and not data.get("client"):
             raise forms.ValidationError("Pick a lead or an existing client for this appointment.")
         return data

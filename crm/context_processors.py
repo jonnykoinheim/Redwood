@@ -1,3 +1,4 @@
+from .timezones import tz_select
 from .roles import CAN_ADD_CONSULT_NOTES, CAN_UPLOAD_LEADS, can, has_tab, user_tabs
 
 ACTIVE_TAB = {
@@ -30,4 +31,5 @@ def crm_nav(request):
         "nav_active": ACTIVE_TAB.get(getattr(match, "url_name", ""), getattr(match, "url_name", "")),
         "can_upload": can(user, CAN_UPLOAD_LEADS),
         "can_consult": can(user, CAN_ADD_CONSULT_NOTES),
+        "tz_options": tz_select(),
     }

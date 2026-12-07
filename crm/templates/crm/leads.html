@@ -100,6 +100,7 @@
       <div class="row">
         <div class="field"><label>Date</label><input type="date" name="date" value="{{ today }}" required></div>
         <div class="field"><label>Time</label><input type="time" name="time" value="10:00" step="300" required></div>
+        <div class="field"><label>Time zone</label><select name="tz">{% for v, label, sel in tz_options %}<option value="{{ v }}"{% if sel %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
       </div>
       <div class="row">
         <div class="field"><label>AI consultant</label>

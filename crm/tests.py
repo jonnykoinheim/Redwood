@@ -322,3 +322,39 @@ class AppointmentAdminPickerTests(TestCase):
         r = self._post()
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "Pick a lead or an existing client")
+
+
+class TimeZoneBookingTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser("tzboss", "tz@example.com", "pw-12345")
+        self.client.force_login(self.admin)
+        self.lead = Lead.objects.create(first_name="Eve", last_name="East", phone="555-1212")
+
+    def _local(self, appt):
+        from django.utils import timezone
+        return timezone.localtime(appt.starts_at).strftime("%H:%M")
+
+    def test_lead_booking_in_eastern(self):
+        r = self.client.post(reverse("lead_outcome", args=[self.lead.pk]), {
+            "outcome": "appointment", "date": "2030-12-10", "time": "10:00", "tz": "America/New_York", "duration": "30"})
+        self.assertEqual(r.status_code, 302)
+        appt = Appointment.objects.get(lead=self.lead)
+        self.assertEqual(self._local(appt), "08:00")  # 10 AM Eastern is 8 AM in Arizona in December
+        self.assertIn("10:00 AM Eastern", Note.objects.filter(appointment=appt).first().title)
+
+    def test_default_is_arizona(self):
+        self.client.post(reverse("lead_outcome", args=[self.lead.pk]), {
+            "outcome": "appointment", "date": "2030-12-10", "time": "10:00", "duration": "30"})
+        self.assertEqual(self._local(Appointment.objects.get(lead=self.lead)), "10:00")
+
+    def test_admin_booking_in_pacific(self):
+        r = self.client.post("/admin/crm/appointment/add/", {
+            "lead_list": "", "lead": self.lead.pk, "starts_at_0": "2030-12-10", "starts_at_1": "09:00:00",
+            "timezone": "America/Los_Angeles", "duration_minutes": "30", "consultant": "", "set_by": "",
+            "followup_notes": "", "status": "scheduled"})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(self._local(Appointment.objects.get(lead=self.lead)), "10:00")  # 9 AM Pacific = 10 AM Arizona
+
+    def test_forms_show_dropdown(self):
+        self.assertContains(self.client.get(reverse("leads")), 'name="tz"')
+        self.assertContains(self.client.get("/admin/crm/appointment/add/"), 'name="timezone"')

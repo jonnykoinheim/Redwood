@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .importer import normalize_phone, parse_upload
+from .timezones import also_in, in_zone
 from .models import Appointment, Client, Collection, Lead, LeadList, Note, Package, Sale, User
 from .roles import CAN_ADD_CONSULT_NOTES, CAN_UPLOAD_LEADS, can, has_tab, tab_required
 
@@ -33,13 +34,13 @@ def _parse_amount(raw):
     return amount if amount > 0 else None
 
 
-def _parse_when(date_str, time_str):
+def _parse_when(date_str, time_str, tz=None):
     try:
         d = date.fromisoformat(date_str)
         t = time.fromisoformat(time_str)
     except (TypeError, ValueError):
         return None
-    return timezone.make_aware(datetime.combine(d, t))
+    return in_zone(datetime.combine(d, t), tz)
 
 
 def _back(request, fallback):
@@ -238,7 +239,8 @@ def lead_outcome(request, pk):
         return _back(request, "leads")
 
     if outcome == Lead.STAGE_APPOINTMENT:
-        when = _parse_when(request.POST.get("date"), request.POST.get("time"))
+        tz = request.POST.get("tz")
+        when = _parse_when(request.POST.get("date"), request.POST.get("time"), tz)
         if not when:
             messages.error(request, "Pick a date and time for the appointment.")
             return _back(request, "leads")
@@ -257,7 +259,7 @@ def lead_outcome(request, pk):
             lead.save()
             Note.objects.create(
                 lead=lead, appointment=appt, author=request.user, kind=Note.KIND_APPOINTMENT,
-                title=f"Appointment set for {timezone.localtime(when):%a %b %d, %I:%M %p}"
+                title=f"Appointment set for {timezone.localtime(when):%a %b %d, %I:%M %p}{also_in(when, tz)}"
                 + (f" with {consultant.display_name}" if consultant else ""),
                 body=notes,
             )
@@ -350,7 +352,8 @@ def appointment_detail(request, pk):
             messages.success(request, "Notes saved." + (f" {lead.full_name} is now in Working." if moved else ""))
             return redirect(appt)
         if action == "reschedule":
-            when = _parse_when(request.POST.get("date"), request.POST.get("time"))
+            tz = request.POST.get("tz")
+            when = _parse_when(request.POST.get("date"), request.POST.get("time"), tz)
             if not when:
                 messages.error(request, "Pick a valid date and time.")
                 return redirect(appt)
@@ -361,7 +364,7 @@ def appointment_detail(request, pk):
             appt.save()
             Note.objects.create(
                 lead=lead, appointment=appt, author=request.user, kind=Note.KIND_APPOINTMENT,
-                title=f"Appointment moved to {timezone.localtime(when):%a %b %d, %I:%M %p}"
+                title=f"Appointment moved to {timezone.localtime(when):%a %b %d, %I:%M %p}{also_in(when, tz)}"
                 + (f" with {appt.consultant.display_name}" if appt.consultant else ""),
             )
             messages.success(request, "Appointment updated.")
