@@ -195,3 +195,47 @@ class ChatTests(TestCase):
 
     def test_chat_requires_login(self):
         self.assertEqual(self.client.get(reverse("chat")).status_code, 302)
+
+
+class ClientAdminLeadPickerTests(TestCase):
+    def setUp(self):
+        from .models import LeadList
+
+        self.admin = User.objects.create_superuser("boss", "boss@example.com", "pw-12345")
+        self.client.force_login(self.admin)
+        self.list_a = LeadList.objects.create(name="List A")
+        self.list_b = LeadList.objects.create(name="List B")
+        self.ann = Lead.objects.create(first_name="Ann", last_name="Able", phone="555-0101",
+                                       email="ann@example.com", company="Acme", lead_list=self.list_a)
+        self.bob = Lead.objects.create(first_name="Bob", last_name="Baker", phone="555-0202",
+                                       lead_list=self.list_b)
+        self.taken = Lead.objects.create(first_name="Cy", last_name="Client", lead_list=self.list_a)
+        Client.objects.create(lead=self.taken, first_name="Cy", last_name="Client")
+
+    def test_add_page_has_list_picker(self):
+        r = self.client.get("/admin/crm/client/add/")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'name="lead_list"')
+        self.assertContains(r, "client_admin.js")
+
+    def test_options_filter_by_list_and_include_details(self):
+        r = self.client.get("/admin/crm/client/lead-options/", {"list": self.list_a.pk})
+        leads = r.json()["leads"]
+        self.assertEqual([l["id"] for l in leads], [self.ann.pk])  # Bob is on list B, Cy is already a client
+        self.assertEqual(leads[0]["phone"], "555-0101")
+        self.assertEqual(leads[0]["company"], "Acme")
+        all_ids = {l["id"] for l in self.client.get("/admin/crm/client/lead-options/").json()["leads"]}
+        self.assertEqual(all_ids, {self.ann.pk, self.bob.pk})
+
+    def test_options_need_login(self):
+        self.client.logout()
+        r = self.client.get("/admin/crm/client/lead-options/")
+        self.assertNotEqual(r.status_code, 200)
+
+    def test_save_client_from_lead(self):
+        r = self.client.post("/admin/crm/client/add/", {
+            "lead_list": self.list_a.pk, "lead": self.ann.pk, "first_name": "Ann", "last_name": "Able",
+            "phone": "555-0101", "email": "ann@example.com", "company": "Acme", "consultant": "",
+        })
+        self.assertEqual(r.status_code, 302)
+        self.assertTrue(Client.objects.filter(lead=self.ann, phone="555-0101").exists())
