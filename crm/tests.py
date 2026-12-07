@@ -239,3 +239,38 @@ class ClientAdminLeadPickerTests(TestCase):
         })
         self.assertEqual(r.status_code, 302)
         self.assertTrue(Client.objects.filter(lead=self.ann, phone="555-0101").exists())
+
+
+class CommandCenterFeedTests(TestCase):
+    KEY = "test-key-0123456789abcdefghij"
+
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import LeadList
+        lst = LeadList.objects.create(name="ITX")
+        self.lead = Lead.objects.create(first_name="Pat", last_name="Lee", phone="555", lead_list=lst)
+        Lead.objects.create(first_name="New", lead_list=lst)
+        Appointment.objects.create(lead=self.lead, starts_at=timezone.now() + timedelta(hours=1))
+
+    def test_off_without_key_setting(self):
+        import os
+        os.environ.pop("COMMAND_CENTER_KEY", None)
+        self.assertEqual(self.client.get("/api/summary/").status_code, 503)
+
+    def test_wrong_key_refused(self):
+        from unittest import mock
+        with mock.patch.dict("os.environ", {"COMMAND_CENTER_KEY": self.KEY}):
+            self.assertEqual(self.client.get("/api/summary/").status_code, 401)
+            self.assertEqual(self.client.get("/api/summary/", HTTP_X_COMMAND_KEY="nope").status_code, 401)
+
+    def test_summary_with_key(self):
+        from unittest import mock
+        with mock.patch.dict("os.environ", {"COMMAND_CENTER_KEY": self.KEY}):
+            r = self.client.get("/api/summary/", HTTP_X_COMMAND_KEY=self.KEY)
+        self.assertEqual(r.status_code, 200)
+        d = r.json()
+        self.assertEqual(d["kpis"]["new_leads"], 2)
+        self.assertEqual(d["kpis"]["appointments_week"], 1)
+        self.assertEqual(d["upcoming"][0]["name"], "Pat Lee")
+        self.assertEqual(d["lists"][0], {"name": "ITX", "total": 2, "new": 2})

@@ -1,10 +1,11 @@
 from django.urls import path
 
-from . import chat, views
+from . import api, chat, views
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
     path("api/pulse/", views.pulse, name="pulse"),
+    path("api/summary/", api.summary, name="api_summary"),
     path("leads/", views.leads, name="leads"),
     path("leads/upload/", views.leads_upload, name="leads_upload"),
     path("leads/<int:pk>/", views.lead_detail, name="lead_detail"),
