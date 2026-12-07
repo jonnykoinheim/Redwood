@@ -204,8 +204,9 @@ def book(request):
     consultant = None
     if data.get("consultant"):
         name = str(data["consultant"]).strip().lower()
-        consultant = next((u for u in User.objects.filter(is_active=True, role=User.ROLE_CONSULTANT)
-                           if name in (u.display_name.lower(), u.username.lower(), u.first_name.lower())), None)
+        people = list(User.objects.filter(is_active=True))
+        consultant = next((u for u in people if name == u.username.lower()), None) or next(
+            (u for u in people if name in (u.display_name.lower(), u.first_name.lower())), None)
     if clash and (consultant is None or any(a.consultant_id in (None, consultant.pk) for a in clash)):
         return JsonResponse({"error": "That time is already booked.", "clash": True}, status=409)
 

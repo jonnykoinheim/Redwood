@@ -4,7 +4,7 @@ app, so there is nothing extra to deploy."""
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.db.models import BigIntegerField, Count, F, OuterRef, Subquery, Value
+from django.db.models import BigIntegerField, Count, F, OuterRef, Q, Subquery, Value
 from django.db.models.functions import Coalesce
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -96,7 +96,9 @@ def _sidebar(user, current=None):
             continue
         dm_with[other.id] = c
         directs.append({"c": c, "other": other, "unread": counts.get(c.id, 0), "active": current and c.id == current.id})
-    teammates = [
+    from .audrey import audrey
+    aud = audrey()
+    teammates = ([aud] if aud.id not in dm_with else []) + [
         u for u in User.objects.filter(is_active=True).exclude(pk=user.pk).order_by("first_name", "username")
         if u.id not in dm_with
     ]
@@ -144,7 +146,7 @@ def chat_room(request, pk):
 @login_required
 @tab_required("chat")
 def chat_dm(request, user_pk):
-    other = get_object_or_404(User, pk=user_pk, is_active=True)
+    other = get_object_or_404(User.objects.filter(Q(is_active=True) | Q(username="audrey")), pk=user_pk)
     if other == request.user:
         return redirect("chat")
     return redirect(Conversation.direct_between(request.user, other))
@@ -169,6 +171,9 @@ def chat_send(request, pk):
     msg = ChatMessage.objects.create(conversation=convo, sender=request.user, body=body)
     Conversation.objects.filter(pk=convo.pk).update(last_message_at=msg.created_at)
     mark_read(request.user, convo, msg.id)
+    from .audrey import ask_audrey_later, wants_audrey
+    if wants_audrey(convo, body, request.user):
+        ask_audrey_later(convo, msg)
     if wants_json:
         return JsonResponse({"message": msg.as_json(request.user)})
     return redirect(convo)

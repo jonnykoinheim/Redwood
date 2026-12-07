@@ -405,3 +405,60 @@ class AudreyBookingTests(TestCase):
         self.assertEqual(r.status_code, 200)
         c.refresh_from_db()
         self.assertEqual(c.lead_id, r.json()["lead"])
+
+
+class AudreyTeamChatTests(TestCase):
+    KEY = "test-key-0123456789abcdefghij"
+
+    def setUp(self):
+        from unittest import mock
+        from .models import Conversation
+        self.mock = mock
+        self.env = mock.patch.dict("os.environ", {"COMMAND_CENTER_KEY": self.KEY, "AUDREY_SYNC": "1"})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.luke = User.objects.create_user("luke", password="x-pass-12345", role=User.ROLE_CONSULTANT, first_name="Luke")
+        self.client.force_login(self.luke)
+        self.Conversation = Conversation
+
+    def _fake_reply(self, text):
+        import io, json
+        resp = self.mock.MagicMock()
+        resp.__enter__.return_value = io.BytesIO(json.dumps({"reply": text}).encode())
+        return self.mock.patch("crm.audrey.urllib.request.urlopen", return_value=resp)
+
+    def test_dm_audrey_gets_reply_with_my_appointments(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .audrey import audrey
+        lead = Lead.objects.create(first_name="Pat", last_name="Kim", phone="555")
+        Appointment.objects.create(lead=lead, consultant=self.luke, starts_at=timezone.now() + timedelta(hours=3))
+        r = self.client.get(reverse("chat_dm", args=[audrey().pk]))
+        convo = self.Conversation.objects.get(kind="direct", members=self.luke)
+        with self._fake_reply("You have one: Pat Kim.") as up:
+            self.client.post(reverse("chat_send", args=[convo.pk]), {"body": "Do I have any appointments today?"}, HTTP_X_CHAT="1")
+        import json
+        sent = json.loads(up.call_args.args[0].data)
+        self.assertEqual(sent["user"]["username"], "luke")
+        self.assertEqual(sent["appointments"][0]["client"], "Pat Kim")
+        self.assertEqual(convo.messages.last().body, "You have one: Pat Kim.")
+        self.assertEqual(convo.messages.last().sender.username, "audrey")
+
+    def test_channel_needs_mention(self):
+        general = self.Conversation.objects.get(kind="channel", name="general")
+        with self._fake_reply("Hi!") as up:
+            self.client.post(reverse("chat_send", args=[general.pk]), {"body": "hello team"}, HTTP_X_CHAT="1")
+            self.assertFalse(up.called)
+            self.client.post(reverse("chat_send", args=[general.pk]), {"body": "@Audrey any openings?"}, HTTP_X_CHAT="1")
+            self.assertTrue(up.called)
+
+    def test_post_and_appointments_endpoints(self):
+        import json
+        general = self.Conversation.objects.get(kind="channel", name="general")
+        r = self.client.post("/api/audrey/post/", json.dumps({"conversation_id": general.pk, "body": "Approved!"}),
+                             content_type="application/json", HTTP_X_COMMAND_KEY=self.KEY)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(general.messages.last().body, "Approved!")
+        r = self.client.get("/api/appointments/?user=luke", HTTP_X_COMMAND_KEY=self.KEY)
+        self.assertEqual(r.json(), {"appointments": []})
+        self.assertEqual(self.client.get("/api/appointments/?user=luke").status_code, 401)
