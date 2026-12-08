@@ -233,3 +233,75 @@ def book(request):
                             body=str(data.get("notes") or ""))
     return JsonResponse({"ok": True, "appointment": appt.pk, "lead": lead.pk, "new_lead": created,
                          "when": timezone.localtime(when).isoformat(), "path": appt.get_absolute_url()})
+
+
+def _digits(phone):
+    d = "".join(ch for ch in str(phone or "") if ch.isdigit())
+    return d[-10:]
+
+
+def _appt_json(a):
+    lead = a.lead
+    return {"id": a.pk, "start": timezone.localtime(a.starts_at).isoformat(),
+            "end": timezone.localtime(a.starts_at + timedelta(minutes=a.duration_minutes)).isoformat(),
+            "minutes": a.duration_minutes, "consultant": _name(a.consultant), "who": lead.full_name,
+            "phone": lead.phone, "company": getattr(lead, "company", "") or "", "path": a.get_absolute_url()}
+
+
+@require_GET
+def appointments(request):
+    """Upcoming scheduled appointments with who they're with, for Audrey. ?phone= limits it to one person."""
+    if not _key_ok(request):
+        return JsonResponse({"error": "Wrong or missing key."}, status=401)
+    days = min(int(request.GET.get("days") or 14), 60)
+    now = timezone.now()
+    qs = (Appointment.objects.filter(status=Appointment.STATUS_SCHEDULED, starts_at__gte=now - timedelta(hours=1),
+                                     starts_at__lt=now + timedelta(days=days)).select_related("lead", "consultant"))
+    phone = _digits(request.GET.get("phone"))
+    rows = [a for a in qs if not phone or _digits(a.lead.phone) == phone]
+    return JsonResponse({"time_zone": str(timezone.get_current_timezone()), "appointments": [_appt_json(a) for a in rows]})
+
+
+@csrf_exempt
+@require_POST
+def reschedule(request):
+    """Move a scheduled appointment to a new time (Audrey, when the person asks). Same clash rules as booking."""
+    if not _key_ok(request):
+        return JsonResponse({"error": "Wrong or missing key."}, status=401)
+    import json
+
+    from django.utils.dateparse import parse_datetime
+
+    from .timezones import in_zone
+
+    try:
+        data = json.loads(request.body or b"{}")
+    except ValueError:
+        return JsonResponse({"error": "Bad JSON."}, status=400)
+    appt = Appointment.objects.filter(pk=data.get("id"), status=Appointment.STATUS_SCHEDULED).select_related("lead", "consultant").first()
+    if not appt:
+        return JsonResponse({"error": "No scheduled appointment with that id."}, status=404)
+    if data.get("phone") and _digits(data["phone"]) != _digits(appt.lead.phone):
+        return JsonResponse({"error": "That appointment belongs to someone else."}, status=403)
+    when = parse_datetime(str(data.get("when") or ""))
+    if when is None:
+        return JsonResponse({"error": "Give 'when' as YYYY-MM-DDTHH:MM."}, status=400)
+    if timezone.is_naive(when):
+        when = in_zone(when, data.get("tz"))
+    if when < timezone.now() - timedelta(minutes=5):
+        return JsonResponse({"error": "That time is in the past."}, status=400)
+    duration = appt.duration_minutes
+    clash = (Appointment.objects.filter(status=Appointment.STATUS_SCHEDULED, starts_at__lt=when + timedelta(minutes=duration),
+                                        starts_at__gt=when - timedelta(minutes=120)).exclude(pk=appt.pk))
+    clash = [a for a in clash if a.starts_at + timedelta(minutes=a.duration_minutes) > when]
+    if clash and (appt.consultant_id is None or any(a.consultant_id in (None, appt.consultant_id) for a in clash)):
+        return JsonResponse({"error": "That time is already booked.", "clash": True}, status=409)
+    old = appt.starts_at
+    appt.starts_at = when
+    appt.save(update_fields=["starts_at"])
+    how = str(data.get("by") or "by text")[:40]
+    Note.objects.create(lead=appt.lead, appointment=appt, author=_audrey_user(), kind=Note.KIND_APPOINTMENT,
+                        title=f"Audrey moved the appointment from {timezone.localtime(old):%a %b %d, %I:%M %p} "
+                              f"to {timezone.localtime(when):%a %b %d, %I:%M %p} ({how})",
+                        body=str(data.get("notes") or ""))
+    return JsonResponse({"ok": True, "appointment": _appt_json(appt), "was": timezone.localtime(old).isoformat()})

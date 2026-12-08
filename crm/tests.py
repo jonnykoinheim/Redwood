@@ -462,3 +462,48 @@ class AudreyTeamChatTests(TestCase):
         r = self.client.get("/api/appointments/?user=luke", HTTP_X_COMMAND_KEY=self.KEY)
         self.assertEqual(r.json(), {"appointments": []})
         self.assertEqual(self.client.get("/api/appointments/?user=luke").status_code, 401)
+
+
+class AudreyRescheduleTests(TestCase):
+    KEY = "test-key-0123456789abcdefghij"
+
+    def setUp(self):
+        from datetime import timedelta
+        from unittest import mock
+        from django.utils import timezone
+        self.env = mock.patch.dict("os.environ", {"COMMAND_CENTER_KEY": self.KEY})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.luke = User.objects.create_user("luke2", password="x-pass-12345", role=User.ROLE_CONSULTANT, first_name="Luke")
+        self.dana = Lead.objects.create(first_name="Dana", last_name="Baker", phone="(602) 555-0199")
+        self.bob = Lead.objects.create(first_name="Bob", last_name="Other", phone="480-555-0100")
+        start = timezone.localtime(timezone.now() + timedelta(days=3)).replace(hour=10, minute=0, second=0, microsecond=0)
+        self.a = Appointment.objects.create(lead=self.dana, starts_at=start, consultant=self.luke)
+        self.b = Appointment.objects.create(lead=self.bob, starts_at=start + timedelta(hours=2), consultant=self.luke)
+        self.start = start
+
+    def get(self, q=""):
+        return self.client.get("/api/calendar/" + q, HTTP_X_COMMAND_KEY=self.KEY).json()["appointments"]
+
+    def move(self, data):
+        import json
+        return self.client.post("/api/reschedule/", json.dumps(data), content_type="application/json", HTTP_X_COMMAND_KEY=self.KEY)
+
+    def test_lists_everyone_or_one_phone(self):
+        self.assertEqual([a["who"] for a in self.get()], ["Dana Baker", "Bob Other"])
+        self.assertEqual([a["id"] for a in self.get("?phone=%2B16025550199")], [self.a.pk])
+        self.assertEqual(self.client.get("/api/calendar/").status_code, 401)
+
+    def test_moves_appointment_and_logs_note(self):
+        when = (self.start + __import__("datetime").timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+        r = self.move({"id": self.a.pk, "when": when, "tz": "America/Phoenix", "phone": "6025550199"})
+        self.assertEqual(r.status_code, 200)
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.starts_at.strftime("%Y-%m-%dT%H:%M"), (self.start + __import__("datetime").timedelta(days=1)).astimezone(self.a.starts_at.tzinfo).strftime("%Y-%m-%dT%H:%M"))
+        self.assertTrue(Note.objects.filter(appointment=self.a, title__startswith="Audrey moved").exists())
+
+    def test_refuses_clash_wrong_person_and_past(self):
+        clash = (self.start + __import__("datetime").timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M")
+        self.assertEqual(self.move({"id": self.a.pk, "when": clash, "tz": "America/Phoenix"}).status_code, 409)
+        self.assertEqual(self.move({"id": self.a.pk, "when": clash, "phone": "4805550100"}).status_code, 403)
+        self.assertEqual(self.move({"id": self.a.pk, "when": "2020-01-01T10:00"}).status_code, 400)
