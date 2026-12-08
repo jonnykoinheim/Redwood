@@ -489,6 +489,18 @@ class AudreyRescheduleTests(TestCase):
         import json
         return self.client.post("/api/reschedule/", json.dumps(data), content_type="application/json", HTTP_X_COMMAND_KEY=self.KEY)
 
+    def test_includes_earlier_today_and_past_days(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        now = timezone.localtime()
+        morning = now.replace(hour=0, minute=5) if now.hour else now - timedelta(minutes=1)
+        held = Appointment.objects.create(lead=self.dana, starts_at=morning, status=Appointment.STATUS_HELD)
+        last_week = Appointment.objects.create(lead=self.bob, starts_at=now - timedelta(days=5))
+        ids = [a["id"] for a in self.get()]
+        self.assertIn(held.pk, ids)
+        self.assertNotIn(last_week.pk, ids)
+        self.assertIn(last_week.pk, [a["id"] for a in self.get("?past=7")])
+
     def test_lists_everyone_or_one_phone(self):
         self.assertEqual([a["who"] for a in self.get()], ["Dana Baker", "Bob Other"])
         self.assertEqual([a["id"] for a in self.get("?phone=%2B16025550199")], [self.a.pk])

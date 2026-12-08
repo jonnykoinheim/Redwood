@@ -245,18 +245,23 @@ def _appt_json(a):
     return {"id": a.pk, "start": timezone.localtime(a.starts_at).isoformat(),
             "end": timezone.localtime(a.starts_at + timedelta(minutes=a.duration_minutes)).isoformat(),
             "minutes": a.duration_minutes, "consultant": _name(a.consultant), "who": lead.full_name,
-            "phone": lead.phone, "company": getattr(lead, "company", "") or "", "path": a.get_absolute_url()}
+            "phone": lead.phone, "company": getattr(lead, "company", "") or "", "path": a.get_absolute_url(),
+            "status": a.status, "past": a.starts_at < timezone.now()}
 
 
 @require_GET
 def appointments(request):
-    """Upcoming scheduled appointments with who they're with, for Audrey. ?phone= limits it to one person."""
+    """Appointments from the start of today (or ?past= days before) through ?days= ahead, with who they're with,
+    for Audrey. Includes ones already held today. ?phone= limits it to one person."""
     if not _key_ok(request):
         return JsonResponse({"error": "Wrong or missing key."}, status=401)
     days = min(int(request.GET.get("days") or 14), 60)
+    past = min(int(request.GET.get("past") or 0), 60)
     now = timezone.now()
-    qs = (Appointment.objects.filter(status=Appointment.STATUS_SCHEDULED, starts_at__gte=now - timedelta(hours=1),
-                                     starts_at__lt=now + timedelta(days=days)).select_related("lead", "consultant"))
+    today = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
+    qs = (Appointment.objects.filter(status__in=[Appointment.STATUS_SCHEDULED, Appointment.STATUS_HELD],
+                                     starts_at__gte=today - timedelta(days=past),
+                                     starts_at__lt=now + timedelta(days=days)).select_related("lead", "consultant").order_by("starts_at"))
     phone = _digits(request.GET.get("phone"))
     rows = [a for a in qs if not phone or _digits(a.lead.phone) == phone]
     return JsonResponse({"time_zone": str(timezone.get_current_timezone()), "appointments": [_appt_json(a) for a in rows]})
