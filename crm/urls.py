@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import api, audrey, chat, views
+from . import api, audrey, chat, views, cockpit_api
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
@@ -10,6 +10,8 @@ urlpatterns = [
     path("api/book/", api.book, name="api_book"),
     path("api/calendar/", api.appointments, name="api_calendar"),
     path("api/reschedule/", api.reschedule, name="api_reschedule"),
+    path("api/people/", cockpit_api.people, name="api_people"),
+    path("api/outcome/", cockpit_api.outcome, name="api_outcome"),
     path("api/audrey/post/", audrey.post, name="api_audrey_post"),
     path("api/appointments/", audrey.appointments, name="api_appointments"),
     path("leads/", views.leads, name="leads"),

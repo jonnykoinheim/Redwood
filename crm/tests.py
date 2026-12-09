@@ -519,3 +519,55 @@ class AudreyRescheduleTests(TestCase):
         self.assertEqual(self.move({"id": self.a.pk, "when": clash, "tz": "America/Phoenix"}).status_code, 409)
         self.assertEqual(self.move({"id": self.a.pk, "when": clash, "phone": "4805550100"}).status_code, 403)
         self.assertEqual(self.move({"id": self.a.pk, "when": "2020-01-01T10:00"}).status_code, 400)
+
+
+class CockpitApiTests(TestCase):
+    KEY = "test-key-0123456789abcdefghij"
+
+    def setUp(self):
+        from unittest import mock
+        self.env = mock.patch.dict("os.environ", {"COMMAND_CENTER_KEY": self.KEY})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.boss = User.objects.create_user("jonny", password="x-pass-12345", is_superuser=True, is_staff=True, role=User.ROLE_ADMIN)
+        self.luke = User.objects.create_user("luke3", password="x-pass-12345", role=User.ROLE_CONSULTANT, first_name="Luke")
+        self.dana = Lead.objects.create(first_name="Dana", last_name="Baker", company="Dana's Bakery", phone="(602) 555-0199",
+                                        stage=Lead.STAGE_WORKING)
+        Lead.objects.create(first_name="Bob", last_name="Other", phone="480-555-0100")
+
+    def get(self, q=""):
+        return self.client.get("/api/people/" + q, HTTP_X_COMMAND_KEY=self.KEY).json()
+
+    def post(self, data):
+        import json
+        return self.client.post("/api/outcome/", json.dumps(data), content_type="application/json", HTTP_X_COMMAND_KEY=self.KEY)
+
+    def test_search_by_name_company_and_phone(self):
+        self.assertEqual([p["name"] for p in self.get("?q=dana")["people"]], ["Dana Baker"])
+        self.assertEqual([p["name"] for p in self.get("?q=bakery")["people"]], ["Dana Baker"])
+        self.assertEqual([p["name"] for p in self.get("?q=602-555-0199")["people"]], ["Dana Baker"])
+        self.assertEqual(self.get("?q=zzz")["people"], [])
+        self.assertEqual(self.client.get("/api/people/").status_code, 401)
+
+    def test_no_query_lists_people_being_worked(self):
+        d = self.get()
+        self.assertEqual([p["name"] for p in d["people"]], ["Dana Baker"])
+        self.assertEqual(d["new_untouched"], 1)
+
+    def test_outcomes_set_stage_and_log_note(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        r = self.post({"id": self.dana.pk, "outcome": "not_interested", "notes": "Already has a provider", "by": "jonny"})
+        self.assertEqual(r.status_code, 200)
+        self.dana.refresh_from_db()
+        self.assertEqual(self.dana.stage, Lead.STAGE_NOT_INTERESTED)
+        n = Note.objects.filter(lead=self.dana).latest("id")
+        self.assertEqual((n.kind, n.author), (Note.KIND_OUTCOME, self.boss))
+        when = timezone.localtime(timezone.now() + timedelta(days=2)).replace(hour=10, minute=0).strftime("%Y-%m-%dT%H:%M")
+        r = self.post({"id": self.dana.pk, "outcome": "booked", "when": when, "tz": "America/Phoenix", "consultant": "Luke"})
+        self.assertEqual(r.status_code, 200)
+        self.dana.refresh_from_db()
+        self.assertEqual((self.dana.stage, self.dana.consultant), (Lead.STAGE_APPOINTMENT, self.luke))
+        self.assertEqual(Appointment.objects.get(pk=r.json()["appointment"]).consultant, self.luke)
+        self.assertEqual(self.post({"id": self.dana.pk, "outcome": "booked", "when": when, "consultant": "Luke"}).status_code, 409)
+        self.assertEqual(self.post({"id": self.dana.pk, "outcome": "maybe"}).status_code, 400)
